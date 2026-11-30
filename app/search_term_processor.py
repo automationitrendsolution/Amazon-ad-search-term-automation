@@ -122,6 +122,11 @@ def row_key(values: tuple[object, ...]) -> str:
     return hashlib.sha256("|".join(parts).encode("utf-8")).hexdigest()
 
 
+#: A row is "no activity" -- and is not stored -- when all of these are 0.
+ZERO_ACTIVITY_COLUMNS: tuple[str, ...] = (
+    "impressions", "clicks", "total_cost", "purchases", "sales", "sales_multi_touch",
+)
+
 _ID = re.compile(r"^-?\d+$")
 _INT64_MAX = 2**63 - 1
 
@@ -254,8 +259,13 @@ def transform_search_term_report(
     today: date | None,
     max_age_days: int,
     csv_date_format: str | None = None,
+    drop_zero_rows: bool = True,
 ) -> SearchTermReport:
     """Validate and convert the raw CSV into table rows.
+
+    ``drop_zero_rows`` leaves out rows whose impressions, clicks, total_cost,
+    purchases, sales and sales_multi_touch are all 0 (about 30% of a report,
+    mostly "(Other)"): they carry no activity, so they are not stored.
 
     Args:
         today: "Today" in the calendar timezone; no row may be dated after
@@ -322,6 +332,12 @@ def transform_search_term_report(
     slices = tuple(
         sorted({(d, c) for d, c in zip(out[DATE_COLUMN], out[SLICE_COLUMN])})
     )
+    if drop_zero_rows:
+        zero = (out[list(ZERO_ACTIVITY_COLUMNS)].fillna(0) == 0).all(axis=1)
+        if bool(zero.any()):
+            logger.info("Skipping %d row(s) with no activity (all of %s are 0)",
+                        int(zero.sum()), ", ".join(ZERO_ACTIVITY_COLUMNS))
+            out = out.loc[~zero]
     frame = out.loc[:, list(TABLE_COLUMNS)].reset_index(drop=True)
     logger.info("Prepared %d row(s): %s", len(frame), SearchTermReport(frame, slices).describe())
     return SearchTermReport(frame, slices)

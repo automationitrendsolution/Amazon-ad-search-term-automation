@@ -55,6 +55,7 @@ from sqlalchemy import (
     and_,
     create_engine,
     delete,
+    event,
     func,
     insert,
     inspect,
@@ -117,10 +118,20 @@ class WriteResult:
         return f"replace: {self.deleted} deleted, {self.inserted} inserted"
 
 
+#: Server-side idle limit for this job's own sessions.  If the network drops
+#: in the middle of an upload, MySQL does not notice the client is gone and
+#: keeps that session -- and the row locks of its unfinished batch -- until
+#: wait_timeout (28,800 s = 8 h on gen_ai_db).  Seen twice on 2026-11-25: every
+#: other load, and the server's cron, then failed with "Lock wait timeout".
+#: A live session is never idle this long (a batch takes seconds), so 10
+#: minutes only ever ends dead ones.
+SESSION_IDLE_TIMEOUT_SECONDS = 600
+
+
 def create_db_engine(config: DatabaseConfig, *, echo: bool = False) -> Engine:
     """Pooled engine.  The URL is never logged with its password."""
     try:
-        return create_engine(
+        engine = create_engine(
             config.url,
             echo=echo,
             pool_pre_ping=True,
@@ -129,6 +140,19 @@ def create_db_engine(config: DatabaseConfig, *, echo: bool = False) -> Engine:
         )
     except SQLAlchemyError as exc:
         raise DatabaseError(f"Could not create engine for {config.safe_url}: {exc}") from exc
+
+    @event.listens_for(engine, "connect")
+    def _short_idle_timeout(dbapi_connection, _record) -> None:
+        cursor = dbapi_connection.cursor()
+        try:
+            cursor.execute(
+                f"SET SESSION wait_timeout = {SESSION_IDLE_TIMEOUT_SECONDS}, "
+                f"interactive_timeout = {SESSION_IDLE_TIMEOUT_SECONDS}"
+            )
+        finally:
+            cursor.close()
+
+    return engine
 
 
 def read_ddl(path: Path = DDL_FILE) -> str:

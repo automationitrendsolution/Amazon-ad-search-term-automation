@@ -143,3 +143,21 @@ def test_amazon_formatted_numbers_still_parse(tmp_path: Path):
 
 def test_no_window_for_backfills(tmp_path: Path):
     assert _transform(tmp_path, [line(day="Jan 01, 2026")], today=None).row_count == 1
+
+
+def test_rows_with_no_activity_are_not_stored(tmp_path):
+    from datetime import datetime
+    from app.search_term_processor import read_search_term_report, transform_search_term_report
+    from .conftest import csv_text, line
+    path = tmp_path / "r.csv"
+    path.write_text(csv_text([
+        line(hour=1, imp=10, clicks=1),                                         # activity: kept
+        line(hour=2, imp=0, clicks=0, cost="0.00000", purchases=0, sales="0.00", cpc="", ctr=""),  # all zero: dropped
+        line(hour=3, imp=5, clicks=0, cost="0.00000", purchases=0, sales="0.00", cpc="", ctr="0.0000%"),  # impressions only: kept
+    ]), encoding="utf-8")
+    raw = read_search_term_report(path)
+    kept = transform_search_term_report(raw, report_id="r", loaded_at=datetime(2026, 11, 6), today=None, max_age_days=8)
+    assert sorted(kept.frame["hour"]) == [1, 3]
+    everything = transform_search_term_report(raw, report_id="r", loaded_at=datetime(2026, 11, 6), today=None,
+                                              max_age_days=8, drop_zero_rows=False)
+    assert len(everything.frame) == 3
