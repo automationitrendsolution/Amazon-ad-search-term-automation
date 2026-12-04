@@ -312,6 +312,7 @@ All settings live in `.env`. [`.env.example`](.env.example) explains every optio
 | `AMAZON_ACCOUNT_TIMEZONE` | `America/Los_Angeles` | The calendar used to decide what "today" is |
 | `REPORT_READY_TIMEOUT_SECONDS` | `900` | How long to wait for Amazon to finish a report |
 | `MAX_RETRIES` | `2` | Attempts for steps that can fail temporarily (download, connection) |
+| `DB_MAX_RETRIES` | `6` | Attempts for MySQL steps (connect, compare, write); waits grow from `DB_RETRY_BACKOFF_SECONDS` (`20`) up to `DB_RETRY_BACKOFF_MAX_SECONDS` (`180`) so a server restart is outlasted |
 
 ---
 

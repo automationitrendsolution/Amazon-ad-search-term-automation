@@ -333,14 +333,14 @@ class SearchTermPipeline:
         if self.load_mode == "upsert":
             # Only send rows that are new or changed: a re-run of a finished
             # day (the Yesterday report) is then minutes instead of ~20.
-            frame = self._retry(f"{outcome.kind} compare with stored rows", lambda: database.drop_unchanged(report.frame))
+            frame = self._retry_db(f"{outcome.kind} compare with stored rows", lambda: database.drop_unchanged(report.frame))
             if frame.empty:
                 logger.info("%s report: every row is already stored with the same values; nothing to write",
                             outcome.kind)
                 outcome.write = WriteResult(database.table_name, report.slices, 0, 0, "upsert", updated=0)
                 return
         records = database.lazy_records(frame)
-        outcome.write = self._retry(
+        outcome.write = self._retry_db(
             f"{outcome.kind} database {self.load_mode}",
             lambda: database.write(self.load_mode, report.slices, records),
         )
@@ -363,7 +363,7 @@ class SearchTermPipeline:
         if self.options.dry_run:
             logger.info("DRY RUN: the table would be created from sql/create_searchtermreport.sql")
             return
-        database = self._retry("Database connection", self._database_factory)
+        database = self._retry_db("Database connection", self._database_factory)
         try:
             created = database.create_table()
             database.reflect()
@@ -426,7 +426,7 @@ class SearchTermPipeline:
 
     def _open_database(self) -> SearchTermDatabase | None:
         try:
-            return self._retry("Database connection", self._database_factory)
+            return self._retry_db("Database connection", self._database_factory)
         except DatabaseError:
             if self.options.writes_database:
                 raise
@@ -455,6 +455,17 @@ class SearchTermPipeline:
             attempts=self.settings.max_retries,
             base_delay=self.settings.retry_backoff_seconds,
             max_delay=self.settings.retry_backoff_max_seconds,
+        )
+
+    def _retry_db(self, description: str, operation: Callable[[], T]) -> T:
+        """MySQL steps: more attempts and a backoff floor, to outlast a server restart."""
+        return retry_call(
+            operation,
+            description=description,
+            attempts=self.settings.db_max_retries,
+            base_delay=self.settings.db_retry_backoff_seconds,
+            max_delay=self.settings.db_retry_backoff_max_seconds,
+            min_fraction=0.5,
         )
 
     def _move(self, path: Path, directory: Path) -> Path | None:

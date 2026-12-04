@@ -270,6 +270,12 @@ class Settings:
     max_retries: int
     retry_backoff_seconds: float
     retry_backoff_max_seconds: float
+    #: MySQL steps (connect, compare, write) get their own, longer budget: a
+    #: server restart refuses connections (errno 2003 / 111) for a minute or
+    #: more, far longer than the browser retries wait.
+    db_max_retries: int
+    db_retry_backoff_seconds: float
+    db_retry_backoff_max_seconds: float
 
     insert_chunk_size: int
     #: upsert / insert: rows per committed batch (0 = the whole file in one transaction).
@@ -335,6 +341,7 @@ class Settings:
             "ready_timeout_s": self.report_ready_timeout_seconds,
             "poll_interval_s": self.report_poll_interval_seconds,
             "max_retries": self.max_retries,
+            "db_max_retries": self.db_max_retries,
         }
 
 
@@ -469,6 +476,9 @@ def load_settings(env_file: Path | str | None = None, *, override: bool = False)
         max_retries=_get_int("MAX_RETRIES", 2, minimum=1),
         retry_backoff_seconds=_get_float("RETRY_BACKOFF_SECONDS", 10.0, minimum=0.0),
         retry_backoff_max_seconds=_get_float("RETRY_BACKOFF_MAX_SECONDS", 120.0, minimum=0.0),
+        db_max_retries=_get_int("DB_MAX_RETRIES", 6, minimum=1),
+        db_retry_backoff_seconds=_get_float("DB_RETRY_BACKOFF_SECONDS", 20.0, minimum=0.0),
+        db_retry_backoff_max_seconds=_get_float("DB_RETRY_BACKOFF_MAX_SECONDS", 180.0, minimum=0.0),
         insert_chunk_size=_get_int("DB_INSERT_CHUNK_SIZE", 2000, minimum=1),
         commit_every_rows=_get_int("DB_COMMIT_EVERY_ROWS", 50_000, minimum=0),
         load_mode=load_mode,

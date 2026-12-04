@@ -32,12 +32,16 @@ def is_transient(error: BaseException) -> bool:
     return isinstance(error, (ConnectionError, TimeoutError, OSError))
 
 
-def compute_delay(attempt: int, base: float, maximum: float) -> float:
-    """Exponential backoff with full jitter, capped at ``maximum``."""
+def compute_delay(attempt: int, base: float, maximum: float, *, min_fraction: float = 0.0) -> float:
+    """Exponential backoff with jitter, capped at ``maximum``.
+
+    ``min_fraction`` sets a floor as a share of the backoff (0 = full jitter,
+    0.5 = "equal jitter"), so a retry never fires almost immediately.
+    """
     if base <= 0:
         return 0.0
     exponential = min(base * (2 ** (attempt - 1)), maximum if maximum > 0 else base)
-    return random.uniform(0, exponential)
+    return random.uniform(exponential * min_fraction, exponential)
 
 
 def retry_call(
@@ -47,6 +51,7 @@ def retry_call(
     attempts: int,
     base_delay: float,
     max_delay: float,
+    min_fraction: float = 0.0,
     on_retry: Callable[[int, BaseException], None] | None = None,
     sleep: Callable[[float], None] = time.sleep,
 ) -> T:
@@ -82,7 +87,7 @@ def retry_call(
                     exc,
                 )
                 raise
-            delay = compute_delay(attempt, base_delay, max_delay)
+            delay = compute_delay(attempt, base_delay, max_delay, min_fraction=min_fraction)
             logger.warning(
                 "%s failed on attempt %d/%d (%s: %s); retrying in %.1fs",
                 description,
